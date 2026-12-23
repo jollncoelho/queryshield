@@ -1,5 +1,7 @@
 # QueryShield
 
+[![PayPal](https://img.shields.io/badge/PayPal-buy%20me%20a%20coffee-00457C?logo=paypal&logoColor=white)](https://paypal.me/zelao77)
+
 Analyse anti-arnaque des messages : e-mail, SMS et messagerie instantanee.
 Collez un message suspect, obtenez un score de risque, la liste des signaux
 detectes avec leur explication, et les actions concretes a mener.
@@ -580,3 +582,9 @@ Deux details qui ont demande un detour :
   identifiant.** Elles portent maintenant un `id` stable, ce qui permet de les
   traduire tout en conservant le texte francais pour les consommateurs de
   l'API.
+
+---
+
+## ☕ Buy me a coffee / Offrir un café
+
+Mes outils sont gratuits et open source. Si l'un d'eux vous a fait gagner du temps, vous pouvez m'offrir un café via [paypal.me/zelao77](https://paypal.me/zelao77) — c'est optionnel, et ça fait toujours plaisir.
