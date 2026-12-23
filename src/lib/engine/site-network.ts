@@ -10,10 +10,10 @@
  *     enregistrements (MX, NS, TXT, SPF, DMARC) sont publies ?
  *  2. l'annuaire des domaines (RDAP) — date d'enregistrement, registrar,
  *     statuts (clientHold, redemptionPeriod...).
- *  3. Certificate Transparency (crt.sh) — quels certificats TLS ont ete
+ *  3. Certificate Transparency (certspotter) — quels certificats TLS ont ete
  *     emis pour ce domaine, et quand ?
- *  4. la reputation — Google Safe Browsing (si cle configuree), URLhaus et
- *     ThreatFox (abuse.ch), sans cle requise.
+ *  4. la reputation — urlscan.io (sans cle), Google Safe Browsing, URLhaus et
+ *     ThreatFox (ces trois derniers si une cle est configuree).
  *
  * Ce qu'un appelant doit savoir avant d'activer cette option : l'adresse
  * analysee est transmise a ces services externes. C'est la contrepartie d'un
@@ -300,12 +300,13 @@ export async function lookupRegistration(
 // ---------------------------------------------------------------------------
 
 /**
- * Interroge le journal public des certificats TLS (crt.sh).
+ * Interroge Certificate Transparency via l'API publice de certspotter
+ * (sans cle, plus fiable que crt.sh qui renvoie souvent 502/timeout).
  * Permet de voir depuis quand le domaine dispose d'un certificat et combien
- * ont ete emis : une rotation rapide de certificats est typique des
- * infrastructures d'hameconnage jetables.
+ * ont ete emis : une rotation rapide est typique des infrastructures
+ * d'hameconnage jetables.
  *
- * Aucune connexion au site analyse : crt.sh est un registre public tiers.
+ * Aucune connexion au site analyse : certspotter est un registre public tiers.
  */
 export async function lookupCertificateTransparency(
   registrable: string,
@@ -316,7 +317,7 @@ export async function lookupCertificateTransparency(
 
   try {
     const response = await fetch(
-      `https://crt.sh/?q=${encodeURIComponent(`%.${registrable}`)}&output=json`,
+      `https://api.certspotter.com/v1/issuances?domain=${encodeURIComponent(registrable)}&include_dns_names=false`,
       {
         headers: { accept: 'application/json', 'user-agent': USER_AGENT },
         signal: AbortSignal.timeout(timeoutMs),
@@ -325,17 +326,17 @@ export async function lookupCertificateTransparency(
     );
 
     if (!response.ok) {
-      return { ...empty, error: `crt.sh: HTTP ${response.status}` };
+      return { ...empty, error: `certspotter: HTTP ${response.status}` };
     }
 
     const data: unknown = await response.json();
     if (!Array.isArray(data)) {
-      return { ...empty, error: 'crt.sh: reponse illisible' };
+      return { ...empty, error: 'certspotter: reponse illisible' };
     }
 
     const entries = data as {
       not_before?: string;
-      issuer_name?: string;
+      issuer?: { name?: string };
     }[];
 
     const dates = entries
@@ -346,9 +347,9 @@ export async function lookupCertificateTransparency(
     const issuers = Array.from(
       new Set(
         entries
-          .map((entry) => (typeof entry.issuer_name === 'string' ? entry.issuer_name.trim() : ''))
+          .map((entry) => (typeof entry.issuer?.name === 'string' ? entry.issuer.name.trim() : ''))
           .filter((value) => value.length > 0)
-          .map((value) => value.split(/,|O=/)[0].trim())
+          .map((value) => value.split(',')[0].replace(/^O=/i, '').trim())
           .filter((value) => value.length > 0),
       ),
     ).slice(0, 6);
@@ -361,7 +362,7 @@ export async function lookupCertificateTransparency(
       error: null,
     };
   } catch (error) {
-    return { ...empty, error: `crt.sh: ${(error as Error).message}` };
+    return { ...empty, error: `certspotter: ${(error as Error).message}` };
   }
 }
 
@@ -430,9 +431,52 @@ export async function lookupReputation(
   }
 }
 
-/** URLhaus (abuse.ch) — base publique d'URLs distribuant des malwares. */
+/** urlscan.io — recherche publique de scans et de verdicts communautaires. */
+export async function lookupUrlscan(
+  registrable: string,
+  timeoutMs = 4500,
+): Promise<ReputationResult> {
+  try {
+    const response = await fetch(
+      `https://urlscan.io/api/v1/search/?q=${encodeURIComponent(`domain:${registrable}`)}&size=20`,
+      {
+        headers: { accept: 'application/json', 'user-agent': USER_AGENT },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
+
+    if (!response.ok) return { flagged: false, threats: [], error: `urlscan: HTTP ${response.status}` };
+    const data = (await response.json()) as {
+      results?: {
+        page?: { domain?: string };
+        verdicts?: { overall?: { malicious?: boolean } };
+      }[];
+    };
+    const results = Array.isArray(data.results) ? data.results : [];
+    // On ne retient que les scans du domaine exact ou de ses sous-domaines :
+    // la recherche plein texte d'urlscan peut remonter des domaines voisins.
+    const exact = results.filter((item) => {
+      const domain = (item.page?.domain ?? '').toLowerCase().replace(/\.$/, '');
+      return domain === registrable || domain.endsWith(`.${registrable}`);
+    });
+    if (exact.length === 0) {
+      return { flagged: false, threats: [], error: 'urlscan: aucun scan du domaine' };
+    }
+    const flagged = exact.some((item) => item.verdicts?.overall?.malicious === true);
+    return {
+      flagged,
+      threats: flagged ? ['URLSCAN_MALICIOUS'] : [],
+      error: null,
+    };
+  } catch (error) {
+    return { flagged: false, threats: [], error: `urlscan: ${(error as Error).message}` };
+  }
+}
+
+/** URLhaus (abuse.ch) — base publique d'URLs distribuant des malwares (cle requise). */
 export async function lookupUrlhaus(
   registrable: string,
+  authKey: string,
   timeoutMs = 4500,
 ): Promise<ReputationResult> {
   try {
@@ -441,6 +485,7 @@ export async function lookupUrlhaus(
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
         'user-agent': USER_AGENT,
+        'auth-key': authKey,
       },
       signal: AbortSignal.timeout(timeoutMs),
       body: `host=${encodeURIComponent(registrable)}`,
@@ -463,9 +508,10 @@ export async function lookupUrlhaus(
   }
 }
 
-/** ThreatFox (abuse.ch) — indicateurs de compromission partages par la communaute. */
+/** ThreatFox (abuse.ch) — indicateurs de compromission partages (cle requise). */
 export async function lookupThreatFox(
   registrable: string,
+  authKey: string,
   timeoutMs = 4500,
 ): Promise<ReputationResult> {
   try {
@@ -474,6 +520,7 @@ export async function lookupThreatFox(
       headers: {
         'content-type': 'application/json',
         'user-agent': USER_AGENT,
+        'auth-key': authKey,
       },
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
@@ -505,6 +552,8 @@ export interface CollectNetworkOptions {
   /** Interrupteur global cote serveur. */
   enabled?: boolean;
   safeBrowsingKey?: string;
+  /** Cle gratuite abuse.ch (https://auth.abuse.ch/) pour URLhaus / ThreatFox. */
+  abuseChKey?: string;
 }
 
 export function activeChecksEnabled(): boolean {
@@ -558,14 +607,21 @@ export async function collectNetworkReport(
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const safeBrowsingKey = options.safeBrowsingKey ?? process.env.GOOGLE_SAFE_BROWSING_API_KEY?.trim();
+  const abuseChKey = options.abuseChKey ?? process.env.ABUSECH_API_KEY?.trim();
   const isLiteral = isIpLiteral(identity.host);
 
   const report = emptyReport();
   report.attempted = true;
-  report.thirdParties = ['Resolveur DNS', 'RDAP (rdap.org)', 'crt.sh (Certificate Transparency)', 'URLhaus (abuse.ch)', 'ThreatFox (abuse.ch)'];
+  report.thirdParties = [
+    'Resolveur DNS',
+    'RDAP (rdap.org)',
+    'certspotter (Certificate Transparency)',
+    'urlscan.io (reputation)',
+  ];
   if (safeBrowsingKey) report.thirdParties.push('Google Safe Browsing');
+  if (abuseChKey) report.thirdParties.push('URLhaus (abuse.ch)', 'ThreatFox (abuse.ch)');
 
-  const [resolution, registration, dnsDetails, ct, safeBrowsing, urlhaus, threatFox] = await Promise.all([
+  const [resolution, registration, dnsDetails, ct, urlscan, safeBrowsing, urlhaus, threatFox] = await Promise.all([
     isLiteral
       ? Promise.resolve<ResolutionResult | null>(null)
       : resolveHost(identity.host, timeoutMs).catch(() => null),
@@ -578,13 +634,16 @@ export async function collectNetworkReport(
     isLiteral
       ? Promise.resolve<CtDetails | null>(null)
       : lookupCertificateTransparency(identity.registrable, timeoutMs).catch(() => null),
+    isLiteral
+      ? Promise.resolve<ReputationResult | null>(null)
+      : lookupUrlscan(identity.registrable, timeoutMs).catch(() => null),
     lookupReputation(identity.url, safeBrowsingKey, timeoutMs).catch(() => null),
-    isLiteral
-      ? Promise.resolve<ReputationResult | null>(null)
-      : lookupUrlhaus(identity.registrable, timeoutMs).catch(() => null),
-    isLiteral
-      ? Promise.resolve<ReputationResult | null>(null)
-      : lookupThreatFox(identity.registrable, timeoutMs).catch(() => null),
+    !isLiteral && abuseChKey
+      ? lookupUrlhaus(identity.registrable, abuseChKey, timeoutMs).catch(() => null)
+      : Promise.resolve<ReputationResult | null>(null),
+    !isLiteral && abuseChKey
+      ? lookupThreatFox(identity.registrable, abuseChKey, timeoutMs).catch(() => null)
+      : Promise.resolve<ReputationResult | null>(null),
   ]);
 
   if (resolution) {
@@ -606,10 +665,11 @@ export async function collectNetworkReport(
   if (ct?.error) report.errors.push(ct.error);
 
   const sources: ReputationSourceReport[] = [];
+  const us = reputationSourceReport('urlscan.io', urlscan);
   const sb = reputationSourceReport('Google Safe Browsing', safeBrowsing);
   const uh = reputationSourceReport('URLhaus', urlhaus);
   const tf = reputationSourceReport('ThreatFox', threatFox);
-  for (const item of [sb, uh, tf]) {
+  for (const item of [us, sb, uh, tf]) {
     if (item) sources.push(item);
   }
   report.reputationSources = sources;
