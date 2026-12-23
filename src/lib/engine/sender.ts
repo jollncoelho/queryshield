@@ -18,7 +18,7 @@
  *  - un domaine officiel connu permet au contraire de blanchir le message.
  */
 
-import { lookupLegitDomain, matchBrandsIn } from './brands';
+import { lookupLegitDomain, matchBrandsIn, matchBrandsInHost } from './brands';
 import {
   LURE_DOMAIN_TOKENS,
   RANDOMNESS_HIGH,
@@ -243,7 +243,7 @@ export function analyzeSenderDomain(
   // --- 5. Marque reprise sans etre le domaine officiel --------------------
   // Les boites grand public sont exclues : le domaine appartient bien a la
   // marque (gmail.com -> Google), mais l'utiliser n'est pas une usurpation.
-  const claimed = isFreeMailbox ? [] : matchBrandsIn(host);
+  const claimed = isFreeMailbox ? [] : matchBrandsInHost(host);
   if (claimed.length > 0) {
     findings.push(
       finding(

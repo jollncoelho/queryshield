@@ -161,8 +161,17 @@ check('le domaine deforme est signale comme imitateur', () => {
 check('une extension connue utilisee en sous-domaine est signalee', () => {
   assertEqual(detectTldAsLabel('impots.gouv.fr.secure-login.xyz'), 'gouv.fr', 'suffixe compose detourne');
   assertEqual(detectTldAsLabel('paypal.com.secure-login.xyz'), 'com', 'extension simple detournee');
+  assertEqual(detectTldAsLabel('www.laposte.fr.colis-bloque.top'), 'fr', 'extension simple collee a une marque');
   assertEqual(detectTldAsLabel('www.impots.gouv.fr'), null, 'domaine officiel non signale');
   assertEqual(detectTldAsLabel('exemple.com'), null, 'domaine simple non signale');
+});
+
+check('les sous-domaines de langue ou de section ne sont pas des extensions detournees', () => {
+  assertEqual(detectTldAsLabel('fr.wikipedia.org'), null, 'sous-domaine de langue');
+  assertEqual(detectTldAsLabel('de.wikipedia.org'), null, 'sous-domaine de langue');
+  assertEqual(detectTldAsLabel('fr.libreoffice.org'), null, 'sous-domaine de langue');
+  assertEqual(detectTldAsLabel('blog.exemple.com'), null, 'sous-domaine de section');
+  assertEqual(detectTldAsLabel('www.jp.mairie.fr'), null, 'sous-domaine sans marque');
 });
 
 check('l institution usurpee est detectee dans le message', () => {
@@ -410,6 +419,36 @@ check('le garde-fou d hote interne est coherent', () => {
   assertEqual(isPrivateHost('exemple.com'), false, 'domaine public');
   assertEqual(isPrivateHost('machine.corp'), true, 'suffixe corp');
   assertEqual(isPrivateHost('192.168.1.1'), true, 'adresse privee');
+});
+
+suite('Faux positifs — garde-fous');
+
+check('un token de marque generique ne se declenche pas au milieu d un mot', () => {
+  const results = ['fr.libreoffice.org', 'www.libreoffice.org', 'www.orangerie.fr'].map((url) =>
+    checkSiteSync(url),
+  );
+  for (const result of results) {
+    assert(!has(result, 'site-impersonates-brand'), `usurpation fausse sur ${result.query}`);
+    assertEqual(result.verdict, 'unknown', `verdict sur ${result.query}`);
+  }
+});
+
+check('un SMS de code OTP legitime avec mise en garde n est pas une demande de code', () => {
+  const result = run({
+    channel: 'sms',
+    text: 'Votre code de validation est 482910. Ne le communiquez à personne. Validez sur votre espace sécurisé.',
+  });
+  assertEqual(result.verdict, 'safe', 'verdict');
+  assert(!has(result, 'lex-credential-request'), 'lex-credential-request ne doit pas se declencher');
+});
+
+check('une vraie demande de transmettre un code reste detectee comme dangereuse', () => {
+  const result = run({
+    channel: 'sms',
+    text: 'Bonjour, communiquez-moi le code de validation recu par SMS pour verifier votre compte.',
+  });
+  assertEqual(result.verdict, 'dangerous', 'verdict');
+  assert(has(result, 'lex-credential-request'), 'lex-credential-request attendu');
 });
 
 suite('Verification de site — verdicts');

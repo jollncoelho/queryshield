@@ -23,7 +23,7 @@
  * domaine sur. Ne pas savoir n'est pas la meme chose que rassurer.
  */
 
-import { lookupLegitDomain, matchBrandsIn, type Brand } from './brands';
+import { lookupLegitDomain, matchBrandsInHost, type Brand } from './brands';
 import { score } from './scoring';
 import {
   defang,
@@ -326,7 +326,7 @@ function analyzeSiteIdentity(identity: SiteIdentity): {
   // `analyzeUrls` produit deja `url-brand-impersonation`, mais ici la question
   // posee est differente : l'utilisateur demande explicitement « ce site
   // est-il authentique ? ». On formule donc la reponse en ces termes.
-  const claimed = matchBrandsIn(identity.host);
+  const claimed = matchBrandsInHost(identity.host);
   if (claimed.length > 0) {
     const brandNames = claimed.map((brand) => brand.name);
     findings.push(

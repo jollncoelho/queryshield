@@ -19,9 +19,9 @@
  * signale : c'est la garde contre le faux positif.
  */
 
-import { MULTI_PART_SUFFIXES } from './brands';
+import { MULTI_PART_SUFFIXES, matchBrandsInHost } from './brands';
 import { KNOWN_TLDS } from './extract';
-import { levenshtein } from './text';
+import { levenshtein, registrableDomain } from './text';
 
 /** Entropie de Shannon, en bits par caractere. */
 export function shannonEntropy(value: string): number {
@@ -294,18 +294,38 @@ export function detectInstitutionalMimicry(host: string): { label: string; word:
  * `impots.gouv.fr.secure-login.xyz`, ou le leurre est justement la paire
  * « gouv.fr » et non le seul « fr ».
  */
+/**
+ * Detecte une extension connue detournee en sous-domaine :
+ * `impots.gouv.fr.secure-login.xyz` -> `gouv.fr`,
+ * `paypal.com.secure-login.xyz` -> `com`.
+ *
+ * La signature exacte est `<nom de marque>.<extension connue>.<domaine reel>`.
+ * Deux garde-fous evitent les faux positifs sur les sous-domaines legitimes
+ * (`fr.wikipedia.org`, `blog.exemple.com`, `www.jp.mairie.fr`) :
+ *  1. l'extension doit etre IMMEDIATEMENT a gauche du domaine enregistrable
+ *     (elle annonce une organisation avant un autre domaine) ;
+ *  2. la partie de gauche doit effectivement citer une marque ou une
+ *     institution du referentiel. Un prefixe de langue (`fr.`, `de.`) ou de
+ *     section (`blog.`, `shop.`) ne qualifie jamais.
+ */
 export function detectTldAsLabel(host: string): string | null {
-  const labels = host.toLowerCase().split('.').filter(Boolean);
-  if (labels.length < 3) return null;
+  const labels = host.toLowerCase().replace(/\.$/, '').split('.').filter(Boolean);
+  if (labels.length < 4) return null;
 
-  // La derniere etiquette est l'extension reelle : on ne l'examine pas.
-  for (let index = 0; index < labels.length - 1; index += 1) {
-    if (index + 1 < labels.length - 1) {
-      const pair = `${labels[index]}.${labels[index + 1]}`;
-      if (MULTI_PART_SUFFIXES.has(pair)) return pair;
-    }
-    if (KNOWN_TLDS.has(labels[index])) return labels[index];
+  const registrable = registrableDomain(host);
+  const regLabels = registrable.split('.');
+  const regStart = labels.length - regLabels.length;
+  // Il faut au moins un label de marque avant l'extension detournee.
+  if (regStart < 2) return null;
+
+  const left = labels.slice(0, regStart).join('.');
+  if (matchBrandsInHost(left).length === 0 && findInstitutionalMimicry(left) === null) return null;
+
+  if (regStart >= 2) {
+    const pair = `${labels[regStart - 2]}.${labels[regStart - 1]}`;
+    if (MULTI_PART_SUFFIXES.has(pair)) return pair;
   }
+  if (KNOWN_TLDS.has(labels[regStart - 1])) return labels[regStart - 1];
   return null;
 }
 

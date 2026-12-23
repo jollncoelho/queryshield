@@ -281,6 +281,51 @@ export function matchBrandsIn(value: string, limit = 4): Brand[] {
   return matched;
 }
 
+/**
+ * Variante stricte pour un NOM DE DOMAINE (hote), ou les tokens de marque
+ * doivent commencer sur une frontiere de mot : debut d'etiquette ou apres un
+ * separateur (tiret, souligne). Sans cela, le jeton generique `office`
+ * (Microsoft) se declenche dans `libreoffice.org`, ou `orange` dans
+ * `orangerie.fr`. Le texte libre (nom d'affichage) conserve `matchBrandsIn`.
+ */
+export function matchBrandsInHost(host: string, limit = 4): Brand[] {
+  const clean = host.toLowerCase().replace(/\.$/, '');
+  const haystack = normalizeForMatch(clean);
+  if (haystack.length < BRAND_TOKEN_MIN_LENGTH) return [];
+
+  // Un token ne qualifie que s'il occupe un ou plusieurs segments complets
+  // entre separateurs (`.`, `-`, `_`) : `paypal` dans `paypal-secure.xyz`,
+  // `creditagricole` dans `credit-agricole-securite.xyz`. Il ne doit jamais
+  // etre un simple prefixe ou suffixe d'un mot plus long (`orange` dans
+  // `orangerie`, `office` dans `libreoffice`).
+  const starts = new Set<number>([0]);
+  const ends = new Set<number>();
+  let offset = 0;
+  for (const char of clean) {
+    const part = normalizeForMatch(char);
+    if (part.length === 0) {
+      ends.add(offset);
+      starts.add(offset);
+    }
+    offset += part.length;
+  }
+  ends.add(offset);
+
+  const matched: Brand[] = [];
+  for (const entry of BRAND_KEYS) {
+    let position = haystack.indexOf(entry.token);
+    while (position !== -1) {
+      if (starts.has(position) && ends.has(position + entry.token.length)) {
+        if (!matched.some((brand) => brand.name === entry.brand.name)) matched.push(entry.brand);
+        break;
+      }
+      position = haystack.indexOf(entry.token, position + 1);
+    }
+    if (matched.length >= limit) break;
+  }
+  return matched;
+}
+
 /** Vrai si le domaine appartient bien a la marque indiquee. */
 export function domainBelongsToBrand(registrable: string, brand: Brand): boolean {
   return brand.domains.some((domain) => domain.toLowerCase() === registrable.toLowerCase());

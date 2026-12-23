@@ -7,7 +7,7 @@
  * donc le moteur ne declenche jamais le lien suspect.
  */
 
-import { BRANDS, RISKY_TLDS, SENSITIVE_URL_KEYWORDS, URL_SHORTENERS, lookupLegitDomain, matchBrandsIn } from './brands';
+import { BRANDS, RISKY_TLDS, SENSITIVE_URL_KEYWORDS, URL_SHORTENERS, lookupLegitDomain, matchBrandsInHost } from './brands';
 import {
   RANDOMNESS_HIGH,
   RANDOMNESS_MEDIUM,
@@ -240,7 +240,7 @@ export function analyzeUrls(urls: string[], anchors: HtmlAnchor[], rawText: stri
   const brandLabels: string[] = [];
   for (const obs of observations) {
     if (lookupLegitDomain(obs.registrable)) continue;
-    const matched = matchBrandsIn(obs.host);
+    const matched = matchBrandsInHost(obs.host);
     if (matched.length === 0) continue;
     brandImpersonation.push(obs.raw);
     for (const brand of matched) brandLabels.push(brand.name);

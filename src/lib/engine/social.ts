@@ -23,6 +23,19 @@ function windowAround(text: string, index: number, length: number, radius: numbe
   return text.slice(Math.max(0, index - radius), Math.min(text.length, index + length + radius));
 }
 
+/**
+ * Vrai pour un SMS de code a usage unique fourni par le service lui-meme,
+ * accompagne d'une mise en garde contre le partage. Dans ce cas, les verbes
+ * « validez » / « communiquez » ne sont pas une sollicitation de donnees : le
+ * message DONNE un code et met en garde, il ne le reclame pas.
+ */
+function isLegitimateOtpDelivery(text: string): boolean {
+  const codeProvided = /\b(?:votre\s+)?code\s+(?:de\s+)?(?:validation|securite|connexion|acc[eè]s|confirmation|sms|otp)\s+(?:est|:)\s*\d{4,8}\b/i.test(text)
+    || /\bvotre\s+code\s+(?:est|:)\s*\d{4,8}\b/i.test(text);
+  const warningNotToShare = /ne\s+(?:le\s+|la\s+|ce\s+|votre\s+)?(?:communique[zr]|partag(?:ez|er)|transmett(?:ez|re)|donn(?:ez|er)|r[ée]v[ée]l(?:ez|er)|divulgu(?:ez|er))\b.{0,30}(?:personne|aucun|pas|jamais)/i.test(text);
+  return codeProvided && warningNotToShare;
+}
+
 function applyRule(rule: LexRule, text: string, senderTrusted: boolean): Finding | null {
   for (const pattern of rule.patterns) {
     const match = pattern.exec(text);
@@ -31,6 +44,11 @@ function applyRule(rule: LexRule, text: string, senderTrusted: boolean): Finding
     if (rule.requiresSolicitation) {
       const window = windowAround(text, match.index, match[0].length, rule.window ?? 110);
       if (!SOLICITATION_RE.test(window)) continue;
+      // Un SMS de code OTP legitime dit « votre code de validation est 482910,
+      // ne le communiquez a personne, validez sur votre espace securise ». Le
+      // verbe « validez » porte sur l'espace, pas sur la transmission du code :
+      // ce n'est PAS une demande de renseigner un identifiant.
+      if (isLegitimateOtpDelivery(text)) continue;
     }
 
     // Un expediteur officiel verifie beneficie d'une severite reduite sur les
