@@ -304,6 +304,58 @@ export const es: Dictionary = {
       'Esta entrada no es una dirección de sitio utilizable. Introduzca un nombre de dominio (ejemplo.com) o una dirección completa (https://ejemplo.com/pagina).',
   },
 
+  /** Informe detallado de verificación de sitio (pestañas y uso compartido). */
+  report: {
+    tabVerdict: 'Veredicto',
+    tabSignals: 'Señales',
+    tabNetwork: 'Red',
+    tabIdentity: 'Identidad',
+    tabRaw: 'Datos',
+    analystVerdict: 'Veredicto del analista',
+    riskFactors: 'Factores de riesgo',
+    safetyFactors: 'Factores de seguridad',
+    noRiskFactors: 'No se identificó ningún factor de riesgo en las comprobaciones realizadas.',
+    noSafetyFactors: 'No se confirmó ningún factor tranquilizador en las comprobaciones realizadas.',
+    share: 'Copiar enlace del informe',
+    shared: 'Enlace copiado',
+    exportJson: 'Exportar JSON',
+    print: 'Imprimir',
+    sharedBanner: 'Informe compartido — análisis congelado, el enlace no contiene datos de servidor.',
+    networkIntro: 'Fuentes públicas consultadas, sin contactar jamás el sitio analizado.',
+    dnsRecords: 'Registros DNS',
+    dnsMx: 'Servidores de correo (MX)',
+    dnsNs: 'Servidores de nombres (NS)',
+    dnsSpf: 'SPF',
+    dnsDmarc: 'DMARC',
+    present: 'presente',
+    absent: 'ausente',
+    notChecked: 'no verificado',
+    ctTitle: 'Certificados TLS (transparencia)',
+    ctCount: 'Certificados observados',
+    ctFirst: 'Primer certificado',
+    ctLast: 'Último certificado',
+    ctIssuers: 'Autoridades de certificación',
+    rdapStatus: 'Estado RDAP',
+    reputationSources: 'Bases de reputación',
+    thirdParties: 'Terceros consultados',
+    noAvis: 'sin dictamen',
+    domainAnalysis: 'Análisis del nombre de dominio',
+    domainLength: 'Longitud',
+    domainVowels: 'Vocales',
+    domainConsonants: 'Consonantes',
+    domainDigits: 'Dígitos',
+    domainEntropy: 'Entropía',
+    domainWords: 'Desglose',
+    domainSubdomain: 'Subdominio',
+    yes: 'sí',
+    no: 'no',
+    rawJson: 'Datos brutos del informe',
+    copied: 'Copiado',
+    copyFailed: 'No se pudo copiar',
+    invalidShared: 'Este enlace de informe no es válido o está incompleto.',
+    checkedAt: 'Análisis realizado el',
+  },
+
   siteRecs: {
     'site-rec-invalid-input':
       'Compruebe el formato de la dirección: un nombre de dominio contiene al menos un punto y termina en una extensión (.fr, .com, .gouv.fr...).',
@@ -328,7 +380,9 @@ export const es: Dictionary = {
     'site-rec-domain-young':
       'Este dominio se registró hace muy poco. Los sitios fraudulentos se montan durante unos días o semanas: la juventud del dominio es en sí misma una señal de desconfianza.',
     'site-rec-safe-browsing':
-      'Este sitio figura en la lista de sitios peligrosos de Google Safe Browsing. No acceda a él y elimine el mensaje que lo contenía.',
+      'Este sitio figura en una lista pública de sitios peligrosos. No acceda a él y elimine el mensaje que lo contenía.',
+    'site-rec-rdap-hold':
+      'Este dominio está suspendido o bloqueado por el registro: no intente acceder a él y denuncie el mensaje que lo contenía.',
     'site-rec-report-authority':
       'Denuncie la dirección: la plataforma Pharos (internet-signalement.gouv.fr) para contenidos fraudulentos, o Signal Spam para correos electrónicos.',
   },
@@ -508,6 +562,26 @@ export const es: Dictionary = {
       title: 'Sitio señalado como peligroso',
       detail:
         'Este sitio figura en una lista pública de sitios peligrosos ({threats}). Ya está identificado como distribuidor de contenido malicioso o como sitio de phishing.',
+    },
+    'site-threat-intel-flagged': {
+      title: 'Dominio listado en una base de amenazas',
+      detail:
+        'Este dominio aparece en una base pública de inteligencia de amenazas ({threats}), como URLhaus o ThreatFox. Se le asocia contenido malicioso o indicadores de compromiso.',
+    },
+    'site-rdap-hold': {
+      title: 'Dominio suspendido o bloqueado',
+      detail:
+        'El registro oficial informa de un estado de bloqueo ({statuses}). Un dominio suspendido o en periodo de rescate no puede servir un sitio legítimo: suele indicar una campaña desmantelada o un dominio incautado.',
+    },
+    'site-ct-churn': {
+      title: 'Rotación rápida de certificados TLS',
+      detail:
+        'Se emitieron {count} certificados en {days} día(s) para este dominio. Ese ritmo es característico de infraestructuras desechables de phishing que sustituyen sus certificados a medida que se bloquean.',
+    },
+    'site-spf-dmarc-missing': {
+      title: 'Sin autenticación de correo publicada',
+      detail:
+        'Este dominio suplanta a una organización conocida pero no publica ni registro SPF ni política DMARC. Las organizaciones consolidadas autentican su correo: su ausencia refuerza la duda.',
     },
   },
 };

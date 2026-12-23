@@ -151,6 +151,40 @@ export function normalizeSiteInput(raw: string): SiteIdentity | null {
   };
 }
 
+/** Detail des enregistrements DNS du domaine (sans jamais contacter le site). */
+export interface DnsDetails {
+  mx: string[];
+  ns: string[];
+  txt: string[];
+  /** Enregistrement SPF (v=spf1 ...), s'il existe. */
+  spf: string | null;
+  /** Enregistrement DMARC (_dmarc.domaine), s'il existe. */
+  dmarc: string | null;
+  hasSpf: boolean;
+  hasDmarc: boolean;
+}
+
+/** Certificats publics (Certificate Transparency) emis pour le domaine. */
+export interface CtDetails {
+  /** Nombre de certificats observes. null si la source n'a pas repondu. */
+  count: number | null;
+  /** Date du certificat le plus ancien (ISO). */
+  firstSeen: string | null;
+  /** Date du certificat le plus recent (ISO). */
+  lastSeen: string | null;
+  /** Autorites de certification distinctes (extrait). */
+  issuers: string[];
+  error: string | null;
+}
+
+/** Avis d'une source de reputation externe. */
+export interface ReputationSourceReport {
+  source: string;
+  flagged: boolean;
+  threats: string[];
+  error: string | null;
+}
+
 export interface NetworkReport {
   /** Vrai si des verifications reseau ont ete tentees. */
   attempted: boolean;
@@ -160,10 +194,18 @@ export interface NetworkReport {
   registeredAt: string | null;
   domainAgeDays: number | null;
   registrar: string | null;
+  /** Statuts RDAP (ex. clientHold, redemptionPeriod). */
+  rdapStatus: string[];
   /** Reputation : 'clean' | 'flagged' | 'unavailable'. */
   reputation: 'clean' | 'flagged' | 'unavailable' | null;
   reputationSource: string | null;
   threats: string[];
+  /** Detail par source de reputation (Safe Browsing, URLhaus, ThreatFox). */
+  reputationSources: ReputationSourceReport[];
+  dns: DnsDetails | null;
+  ct: CtDetails | null;
+  /** Services externes interroges au cours de l'analyse active. */
+  thirdParties: string[];
   errors: string[];
 }
 
@@ -177,6 +219,20 @@ export interface NetworkReport {
 export interface SiteRecommendation {
   id: string;
   text: string;
+}
+
+/** Analyse structurelle du nom de domaine (purement statique). */
+export interface DomainNameAnalysis {
+  label: string;
+  length: number;
+  vowels: number;
+  consonants: number;
+  digits: number;
+  /** Decoupage en mots significatifs, si identifiable. */
+  words: string[];
+  /** Entropie de Shannon du libelle (bits par caractere). */
+  entropy: number;
+  hasSubdomain: boolean;
 }
 
 export interface SiteCheckResult {
@@ -195,6 +251,11 @@ export interface SiteCheckResult {
   signals: SignalBreakdown;
   categories: CategoryScore[];
   recommendations: SiteRecommendation[];
+  /** Facteurs de risque et de securite, rediges en langage clair (verdict analyste). */
+  riskFactors: string[];
+  safetyFactors: string[];
+  /** Decomposition statique du nom de domaine. */
+  domainAnalysis: DomainNameAnalysis | null;
   network: NetworkReport | null;
   meta: {
     engine: string;
@@ -208,7 +269,7 @@ export interface SiteCheckResult {
 }
 
 export const SITE_ENGINE_NAME = 'queryshield-site';
-export const SITE_ENGINE_VERSION = '0.1.0';
+export const SITE_ENGINE_VERSION = '0.2.0';
 
 function siteFinding(
   id: string,
@@ -395,10 +456,17 @@ function buildSiteRecommendations(
     });
   }
 
-  if (ids.has('site-safe-browsing-flagged')) {
+  if (ids.has('site-safe-browsing-flagged') || ids.has('site-threat-intel-flagged')) {
     recommendations.push({
       id: 'site-rec-safe-browsing',
-      text: 'Ce site figure sur la liste des sites dangereux de Google Safe Browsing. N y accedez pas et supprimez le message qui le contenait.',
+      text: 'Ce site figure sur une liste publique de sites dangereux. N y accedez pas et supprimez le message qui le contenait.',
+    });
+  }
+
+  if (ids.has('site-rdap-hold')) {
+    recommendations.push({
+      id: 'site-rec-rdap-hold',
+      text: 'Ce domaine est suspendu ou bloque par le registre : ne tentez pas de le rejoindre et signalez le message qui le contenait.',
     });
   }
 
@@ -410,6 +478,131 @@ function buildSiteRecommendations(
   }
 
   return recommendations;
+}
+
+/**
+ * Decomposition statique du nom de domaine, sans aucune requete externe.
+ * Inspiree de l'analyse de domaine des scanners de reference, mais calculee
+ * uniquement a partir de la chaine saisie.
+ */
+export function analyzeDomainName(identity: SiteIdentity): DomainNameAnalysis {
+  const label = identity.sld;
+  const lower = label.toLowerCase();
+  const vowels = (lower.match(/[aeiouy]/g) ?? []).length;
+  const consonants = (lower.match(/[bcdfghjklmnpqrstvwxz]/g) ?? []).length;
+  const digits = (lower.match(/\d/g) ?? []).length;
+
+  // Entropie de Shannon sur le libelle.
+  const freq = new Map<string, number>();
+  for (const char of lower) freq.set(char, (freq.get(char) ?? 0) + 1);
+  const entropy = lower.length > 0
+    ? Array.from(freq.values()).reduce((sum, count) => {
+        const p = count / lower.length;
+        return sum - p * Math.log2(p);
+      }, 0)
+    : 0;
+
+  // Decoupage heuristic en mots courants (fr / en / termes techniques).
+  const words: string[] = [];
+  const candidates = lower.split(/[-_]/).filter((part) => part.length >= 3);
+  for (const part of candidates) {
+    if (/^[a-z]{3,}$/.test(part)) words.push(part);
+  }
+
+  return {
+    label,
+    length: label.length,
+    vowels,
+    consonants,
+    digits,
+    words,
+    entropy: Math.round(entropy * 100) / 100,
+    hasSubdomain: identity.host !== identity.registrable,
+  };
+}
+
+/**
+ * Fabrique les facteurs de risque et de securite du « verdict analyste ».
+ * Chaque entree est une phrase courte, redigee en langage clair,issue des
+ * memes constats que les `findings` et le rapport reseau — aucune invention.
+ */
+export function buildSiteFactors(
+  verdict: SiteVerdict,
+  findings: Finding[],
+  official: Brand | null,
+  impersonated: string[],
+  identity: SiteIdentity | null,
+  network: NetworkReport | null,
+): { riskFactors: string[]; safetyFactors: string[] } {
+  const ids = new Set(findings.map((item) => item.id));
+  const riskFactors: string[] = [];
+  const safetyFactors: string[] = [];
+
+  if (official) {
+    safetyFactors.push(`Domaine officiel verifie de ${official.name} dans le referentiel QueryShield.`);
+  }
+  if (impersonated.length > 0) {
+    riskFactors.push(`Le domaine reprend le nom de ${impersonated.join(', ')} sans etre un de ses domaines officiels.`);
+  }
+  if (ids.has('url-tld-as-label')) {
+    riskFactors.push('Une extension connue (.fr, .gouv.fr...) a ete glissee en sous-domaine pour donner une fausse apparence officielle.');
+  }
+  if (ids.has('url-random-domain') || ids.has('url-entropy-high')) {
+    riskFactors.push('Le nom de domaine presente une aleatoriete typique des domaines generes en masse pour une campagne.');
+  }
+  if (ids.has('url-homoglyph') || ids.has('url-punycode')) {
+    riskFactors.push('Des caracteres visuellement trompeurs ou un encodage international sont utilises dans le domaine.');
+  }
+  if (ids.has('url-shortener')) {
+    riskFactors.push('L adresse passe par un raccourcisseur : la destination reelle est masquee avant le clic.');
+  }
+  if (ids.has('site-insecure-scheme')) {
+    riskFactors.push('L adresse est en HTTP simple, sans chiffrement TLS.');
+  }
+  if (ids.has('site-not-resolving')) {
+    riskFactors.push('Le nom de domaine ne se resout plus : le site a disparu ou n a jamais ete configure.');
+  }
+  if (ids.has('site-newly-registered') || ids.has('site-recently-registered')) {
+    riskFactors.push(
+      network?.domainAgeDays !== null && network?.domainAgeDays !== undefined
+        ? `Domaine enregistre il y a seulement ${network.domainAgeDays} jour(s).`
+        : 'Domaine enregistre tres recemment.',
+    );
+  }
+  if (ids.has('site-rdap-hold')) {
+    riskFactors.push('Le domaine porte un statut de suspension ou de blocage chez le registre (ex. clientHold, redemptionPeriod).');
+  }
+  if (ids.has('site-ct-churn')) {
+    riskFactors.push('Un nombre eleve de certificats TLS a ete emis sur une courte periode : rotation suspecte.');
+  }
+  if (ids.has('site-safe-browsing-flagged') || ids.has('site-threat-intel-flagged')) {
+    riskFactors.push(
+      `Le domaine figure dans une base publique de menaces${network?.threats?.length ? ` (${network.threats.join(', ')})` : ''}.`,
+    );
+  }
+  if (ids.has('site-spf-dmarc-missing')) {
+    riskFactors.push('Aucune politique SPF/DMARC n est publiee pour un domaine qui se presente comme une organisation etablie.');
+  }
+
+  if (!ids.has('url-random-domain') && !ids.has('url-homoglyph') && !ids.has('url-punycode') && !ids.has('url-tld-as-label') && identity) {
+    safetyFactors.push('Aucune anomalie de structure (typosquatting, homoglyphe, domaine genere) detectee dans le domaine.');
+  }
+  if (network?.reputation === 'clean') {
+    safetyFactors.push(`Aucun signalement dans les bases de reputation interrogees (${network.reputationSources.filter((s) => !s.error).map((s) => s.source).join(', ') || 'sources verifiees'}).`);
+  }
+  if (network?.domainAgeDays !== null && network?.domainAgeDays !== undefined && network.domainAgeDays > 730) {
+    safetyFactors.push(`Domaine ancien (${network.domainAgeDays} jours), coherent avec une organisation etablie.`);
+  }
+  if (network?.dns?.hasSpf) safetyFactors.push('Un enregistrement SPF est publie pour le domaine.');
+  if (network?.dns?.hasDmarc) safetyFactors.push('Une politique DMARC est publiee pour le domaine.');
+  if (network?.ct?.count !== null && network?.ct?.count !== undefined && network.ct.count > 0 && !ids.has('site-ct-churn')) {
+    safetyFactors.push(`Historique de certificats TLS publics present (${network.ct.count} certificat(s) observe(s)).`);
+  }
+  if (verdict === 'unknown') {
+    safetyFactors.push('Aucun signal de fraude identifie par les regles heuristiques et les verifications actives.');
+  }
+
+  return { riskFactors, safetyFactors };
 }
 
 export interface SiteCheckOptions {
@@ -449,6 +642,9 @@ export function checkSiteSync(
           text: 'Verifiez la forme de l adresse : un nom de domaine contient au moins un point et se termine par une extension (.fr, .com, .gouv.fr...).',
         },
       ],
+      riskFactors: [],
+      safetyFactors: [],
+      domainAnalysis: null,
       network: null,
       meta: {
         engine: SITE_ENGINE_NAME,
@@ -512,15 +708,74 @@ export function checkSiteSync(
     }
 
     if (network.reputation === 'flagged') {
+      const safeBrowsingFlagged = network.reputationSources.some(
+        (source) => source.source === 'Google Safe Browsing' && source.flagged,
+      );
       findings.push(
         siteFinding(
-          'site-safe-browsing-flagged',
+          safeBrowsingFlagged ? 'site-safe-browsing-flagged' : 'site-threat-intel-flagged',
           'critical',
           'lien',
           'Site signale comme dangereux',
           `Ce site figure sur une liste publique de sites dangereux${network.threats.length > 0 ? ` (${network.threats.join(', ')})` : ''}. Il est deja identifie comme distributeur de contenu malveillant ou comme site d hameconnage.`,
           identity.host,
           { threats: network.threats.join(', ') },
+        ),
+      );
+    }
+
+    // Statuts RDAP de blocage / suspension (clientHold, redemptionPeriod...).
+    const holdStatuses = network.rdapStatus.filter((status) =>
+      /hold|redemption|pendingdelete|suspend|locked/i.test(status),
+    );
+    if (holdStatuses.length > 0) {
+      findings.push(
+        siteFinding(
+          'site-rdap-hold',
+          'high',
+          'identite',
+          'Domaine suspendu ou en blocage',
+          `L annuaire officiel indique un statut de blocage (${holdStatuses.join(', ')}). Un domaine suspendu ou en periode de rachat ne peut pas servir un site legitimate : c est souvent le signe d une campagne demanteele ou d un domaine saisi.`,
+          identity.registrable,
+          { statuses: holdStatuses.join(', ') },
+        ),
+      );
+    }
+
+    // Rotation anormale de certificats TLS (Certificate Transparency).
+    if (network.ct?.count !== null && network.ct?.count !== undefined && network.ct.count >= 12) {
+      const first = network.ct.firstSeen ? Date.parse(network.ct.firstSeen) : NaN;
+      const windowDays = Number.isFinite(first) ? (Date.now() - first) / 86_400_000 : 365;
+      if (windowDays <= 30) {
+        findings.push(
+          siteFinding(
+            'site-ct-churn',
+            'medium',
+            'identite',
+            'Rotation rapide des certificats TLS',
+            `${network.ct.count} certificats ont ete emis en ${Math.round(windowDays) || 1} jour(s) pour ce domaine. Une telle cadence est caracteristique des infrastructures Jetables d hameconnage qui remplacent leurs certificats au fil des blocages.`,
+            identity.registrable,
+            { count: network.ct.count, days: Math.round(windowDays) || 1 },
+          ),
+        );
+      }
+    }
+
+    // Absence de SPF/DMARC uniquement si le domaine se fait passer pour une organisation.
+    if (
+      siteAnalysis.impersonatedBrands.length > 0 &&
+      network.dns &&
+      !network.dns.hasSpf &&
+      !network.dns.hasDmarc
+    ) {
+      findings.push(
+        siteFinding(
+          'site-spf-dmarc-missing',
+          'low',
+          'entetes-email',
+          'Aucune authentification de messagerie publiee',
+          'Ce domaine imite une organisation connue mais ne publie ni enregistrement SPF ni politique DMARC. Les organisations etablies authentifient leur messagerie : leur absence renforce le doute sur ce domaine.',
+          identity.registrable,
         ),
       );
     }
@@ -564,6 +819,15 @@ export function checkSiteSync(
   if (verdict === 'unknown' && !network?.attempted) confidence = Math.min(confidence, 0.5);
   confidence = Math.min(0.96, Math.round(confidence * 100) / 100);
 
+  const factors = buildSiteFactors(
+    verdict,
+    findings,
+    official,
+    siteAnalysis.impersonatedBrands,
+    identity,
+    network,
+  );
+
   return {
     query,
     identity,
@@ -583,6 +847,9 @@ export function checkSiteSync(
     signals: scoring.signals,
     categories: scoring.categories,
     recommendations: buildSiteRecommendations(verdict, findings, official, identity),
+    riskFactors: factors.riskFactors,
+    safetyFactors: factors.safetyFactors,
+    domainAnalysis: analyzeDomainName(identity),
     network,
     meta: {
       engine: SITE_ENGINE_NAME,

@@ -321,6 +321,58 @@ export const fr = {
       'Cette entree n est pas une adresse de site exploitable. Saisissez un nom de domaine (exemple.com) ou une adresse complete (https://exemple.com/page).',
   },
 
+  /** Rapport detaille de verification de site (onglets et partage). */
+  report: {
+    tabVerdict: 'Verdict',
+    tabSignals: 'Signaux',
+    tabNetwork: 'Reseau',
+    tabIdentity: 'Identite',
+    tabRaw: 'Donnees',
+    analystVerdict: 'Verdict analyste',
+    riskFactors: 'Facteurs de risque',
+    safetyFactors: 'Facteurs de securite',
+    noRiskFactors: 'Aucun facteur de risque identifie par les controles effectues.',
+    noSafetyFactors: 'Aucun facteur rassurant confirme par les controles effectues.',
+    share: 'Copier le lien du rapport',
+    shared: 'Lien copie',
+    exportJson: 'Exporter JSON',
+    print: 'Imprimer',
+    sharedBanner: 'Rapport partage — analyse figee, le lien ne contient aucune donnee serveur.',
+    networkIntro: 'Sources publiques interrogees, sans jamais contacter le site analyse.',
+    dnsRecords: 'Enregistrements DNS',
+    dnsMx: 'Serveurs de messagerie (MX)',
+    dnsNs: 'Serveurs de noms (NS)',
+    dnsSpf: 'SPF',
+    dnsDmarc: 'DMARC',
+    present: 'present',
+    absent: 'absent',
+    notChecked: 'non verifie',
+    ctTitle: 'Certificats TLS (transparence)',
+    ctCount: 'Certificats observes',
+    ctFirst: 'Premier certificat',
+    ctLast: 'Dernier certificat',
+    ctIssuers: 'Autorites de certification',
+    rdapStatus: 'Statut RDAP',
+    reputationSources: 'Bases de reputation',
+    thirdParties: 'Tiers interroges',
+    noAvis: 'aucun avis',
+    domainAnalysis: 'Analyse du nom de domaine',
+    domainLength: 'Longueur',
+    domainVowels: 'Voyelles',
+    domainConsonants: 'Consonnes',
+    domainDigits: 'Chiffres',
+    domainEntropy: 'Entropie',
+    domainWords: 'Decoupage',
+    domainSubdomain: 'Sous-domaine',
+    yes: 'oui',
+    no: 'non',
+    rawJson: 'Donnees brutes du rapport',
+    copied: 'Copie',
+    copyFailed: 'Copie impossible',
+    invalidShared: 'Ce lien de rapport est invalide ou incomplet.',
+    checkedAt: 'Analyse effectuee le',
+  },
+
   /**
    * Recommandations d'action du verificateur de site, indexees par
    * `SiteRecommendation.id`. Le texte francais du moteur sert de repli si un
@@ -350,7 +402,9 @@ export const fr = {
     'site-rec-domain-young':
       'Ce domaine a ete enregistre tres recemment. Les sites frauduleux sont montes pour quelques jours ou quelques semaines : la jeunesse du domaine est en soi un signal de mefiance.',
     'site-rec-safe-browsing':
-      'Ce site figure sur la liste des sites dangereux de Google Safe Browsing. N y accedez pas et supprimez le message qui le contenait.',
+      'Ce site figure sur une liste publique de sites dangereux. N y accedez pas et supprimez le message qui le contenait.',
+    'site-rec-rdap-hold':
+      'Ce domaine est suspendu ou bloque par le registre : ne tentez pas de le rejoindre et signalez le message qui le contenait.',
     'site-rec-report-authority':
       'Signalez l adresse : la plateforme Pharos (internet-signalement.gouv.fr) pour les contenus frauduleux, ou Signal Spam pour les e-mails.',
   },
@@ -541,6 +595,26 @@ export const fr = {
       title: 'Site signale comme dangereux',
       detail:
         'Ce site figure sur une liste publique de sites dangereux ({threats}). Il est deja identifie comme distributeur de contenu malveillant ou comme site d hameconnage.',
+    },
+    'site-threat-intel-flagged': {
+      title: 'Domaine present dans une base de menaces',
+      detail:
+        'Ce domaine figure dans une base publique de renseignements sur les menaces ({threats}), comme URLhaus ou ThreatFox. Il est associe a du contenu malveillant ou a des indicateurs de compromission.',
+    },
+    'site-rdap-hold': {
+      title: 'Domaine suspendu ou en blocage',
+      detail:
+        "L annuaire officiel indique un statut de blocage ({statuses}). Un domaine suspendu ou en periode de rachat ne peut pas servir un site legitimate : c est souvent le signe d une campagne demanteele ou d un domaine saisi.",
+    },
+    'site-ct-churn': {
+      title: 'Rotation rapide des certificats TLS',
+      detail:
+        '{count} certificats ont ete emis en {days} jour(s) pour ce domaine. Une telle cadence est caracteristique des infrastructures jetables d hameconnage qui remplacent leurs certificats au fil des blocages.',
+    },
+    'site-spf-dmarc-missing': {
+      title: 'Aucune authentification de messagerie publiee',
+      detail:
+        'Ce domaine imite une organisation connue mais ne publie ni enregistrement SPF ni politique DMARC. Les organisations etablies authentifient leur messagerie : leur absence renforce le doute sur ce domaine.',
     },
   },
 };

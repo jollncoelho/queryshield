@@ -20,6 +20,7 @@
     "src/lib/security/**/*.ts",
     "src/lib/engine/**/*.ts",
     "src/lib/i18n/**/*.ts",
+    "src/lib/report-share.ts",
     "src/lib/license.ts",
     "tools/**/*.ts"
   ]

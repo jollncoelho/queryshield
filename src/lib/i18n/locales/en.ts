@@ -304,6 +304,58 @@ export const en: Dictionary = {
       'This entry is not a usable website address. Enter a domain name (example.com) or a full address (https://example.com/page).',
   },
 
+  /** Detailed site verification report (tabs and sharing). */
+  report: {
+    tabVerdict: 'Verdict',
+    tabSignals: 'Signals',
+    tabNetwork: 'Network',
+    tabIdentity: 'Identity',
+    tabRaw: 'Data',
+    analystVerdict: 'Analyst verdict',
+    riskFactors: 'Risk factors',
+    safetyFactors: 'Safety factors',
+    noRiskFactors: 'No risk factor identified by the checks performed.',
+    noSafetyFactors: 'No reassuring factor confirmed by the checks performed.',
+    share: 'Copy report link',
+    shared: 'Link copied',
+    exportJson: 'Export JSON',
+    print: 'Print',
+    sharedBanner: 'Shared report — frozen analysis, the link contains no server-side data.',
+    networkIntro: 'Public sources queried, without ever contacting the analysed site.',
+    dnsRecords: 'DNS records',
+    dnsMx: 'Mail servers (MX)',
+    dnsNs: 'Name servers (NS)',
+    dnsSpf: 'SPF',
+    dnsDmarc: 'DMARC',
+    present: 'present',
+    absent: 'absent',
+    notChecked: 'not checked',
+    ctTitle: 'TLS certificates (transparency)',
+    ctCount: 'Certificates observed',
+    ctFirst: 'First certificate',
+    ctLast: 'Latest certificate',
+    ctIssuers: 'Certificate authorities',
+    rdapStatus: 'RDAP status',
+    reputationSources: 'Reputation databases',
+    thirdParties: 'Third parties queried',
+    noAvis: 'no verdict',
+    domainAnalysis: 'Domain name analysis',
+    domainLength: 'Length',
+    domainVowels: 'Vowels',
+    domainConsonants: 'Consonants',
+    domainDigits: 'Digits',
+    domainEntropy: 'Entropy',
+    domainWords: 'Breakdown',
+    domainSubdomain: 'Subdomain',
+    yes: 'yes',
+    no: 'no',
+    rawJson: 'Raw report data',
+    copied: 'Copied',
+    copyFailed: 'Copy failed',
+    invalidShared: 'This report link is invalid or incomplete.',
+    checkedAt: 'Analysis performed on',
+  },
+
   siteRecs: {
     'site-rec-invalid-input':
       'Check the format of the address: a domain name contains at least one dot and ends with an extension (.fr, .com, .gouv.fr...).',
@@ -327,7 +379,9 @@ export const en: Dictionary = {
     'site-rec-domain-young':
       'This domain was registered very recently. Fraudulent sites are set up for a few days or weeks: the youth of the domain is itself a reason for caution.',
     'site-rec-safe-browsing':
-      'This site appears on the Google Safe Browsing list of dangerous sites. Do not visit it and delete the message that contained it.',
+      'This site appears on a public list of dangerous sites. Do not visit it and delete the message that contained it.',
+    'site-rec-rdap-hold':
+      'This domain is suspended or on hold at the registry: do not try to visit it and report the message that contained it.',
     'site-rec-report-authority':
       'Report the address: the Pharos platform (internet-signalement.gouv.fr) for fraudulent content, or Signal Spam for emails.',
   },
@@ -507,6 +561,26 @@ export const en: Dictionary = {
       title: 'Site flagged as dangerous',
       detail:
         'This site appears on a public list of dangerous sites ({threats}). It is already identified as distributing malicious content or as a phishing site.',
+    },
+    'site-threat-intel-flagged': {
+      title: 'Domain listed in a threat database',
+      detail:
+        'This domain appears in a public threat-intelligence database ({threats}), such as URLhaus or ThreatFox. It is associated with malicious content or compromise indicators.',
+    },
+    'site-rdap-hold': {
+      title: 'Domain suspended or on hold',
+      detail:
+        'The official registry reports a hold status ({statuses}). A suspended or redemption-period domain cannot serve a legitimate site: it often indicates a taken-down campaign or a seized domain.',
+    },
+    'site-ct-churn': {
+      title: 'Rapid TLS certificate rotation',
+      detail:
+        '{count} certificates were issued within {days} day(s) for this domain. Such a pace is typical of disposable phishing infrastructure replacing certificates as they get blocked.',
+    },
+    'site-spf-dmarc-missing': {
+      title: 'No email authentication published',
+      detail:
+        'This domain impersonates a known organisation but publishes neither an SPF record nor a DMARC policy. Established organisations authenticate their mail: their absence adds to the doubt.',
     },
   },
 };

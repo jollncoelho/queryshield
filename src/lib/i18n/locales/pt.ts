@@ -304,6 +304,58 @@ export const pt: Dictionary = {
       'Esta entrada não é um endereço de site utilizável. Introduza um nome de domínio (exemplo.com) ou um endereço completo (https://exemplo.com/pagina).',
   },
 
+  /** Relatório detalhado de verificação de site (separadores e partilha). */
+  report: {
+    tabVerdict: 'Veredito',
+    tabSignals: 'Sinais',
+    tabNetwork: 'Rede',
+    tabIdentity: 'Identidade',
+    tabRaw: 'Dados',
+    analystVerdict: 'Veredito do analista',
+    riskFactors: 'Fatores de risco',
+    safetyFactors: 'Fatores de segurança',
+    noRiskFactors: 'Nenhum fator de risco identificado nas verificações efetuadas.',
+    noSafetyFactors: 'Nenhum fator tranquilizador confirmado nas verificações efetuadas.',
+    share: 'Copiar ligação do relatório',
+    shared: 'Ligação copiada',
+    exportJson: 'Exportar JSON',
+    print: 'Imprimir',
+    sharedBanner: 'Relatório partilhado — análise congelada, a ligação não contém dados de servidor.',
+    networkIntro: 'Fontes públicas consultadas, sem nunca contactar o site analisado.',
+    dnsRecords: 'Registos DNS',
+    dnsMx: 'Servidores de correio (MX)',
+    dnsNs: 'Servidores de nomes (NS)',
+    dnsSpf: 'SPF',
+    dnsDmarc: 'DMARC',
+    present: 'presente',
+    absent: 'ausente',
+    notChecked: 'não verificado',
+    ctTitle: 'Certificados TLS (transparência)',
+    ctCount: 'Certificados observados',
+    ctFirst: 'Primeiro certificado',
+    ctLast: 'Último certificado',
+    ctIssuers: 'Autoridades de certificação',
+    rdapStatus: 'Estado RDAP',
+    reputationSources: 'Bases de reputação',
+    thirdParties: 'Terceiros consultados',
+    noAvis: 'sem parecer',
+    domainAnalysis: 'Análise do nome de domínio',
+    domainLength: 'Comprimento',
+    domainVowels: 'Vogais',
+    domainConsonants: 'Consoantes',
+    domainDigits: 'Dígitos',
+    domainEntropy: 'Entropia',
+    domainWords: 'Decomposição',
+    domainSubdomain: 'Subdomínio',
+    yes: 'sim',
+    no: 'não',
+    rawJson: 'Dados brutos do relatório',
+    copied: 'Copiado',
+    copyFailed: 'Não foi possível copiar',
+    invalidShared: 'Esta ligação de relatório é inválida ou está incompleta.',
+    checkedAt: 'Análise efetuada em',
+  },
+
   siteRecs: {
     'site-rec-invalid-input':
       'Verifique o formato do endereço: um nome de domínio contém pelo menos um ponto e termina numa extensão (.fr, .com, .gouv.fr...).',
@@ -328,7 +380,9 @@ export const pt: Dictionary = {
     'site-rec-domain-young':
       'Este domínio foi registado muito recentemente. Os sites fraudulentos são montados por alguns dias ou semanas: a juventude do domínio é, por si só, um sinal de desconfiança.',
     'site-rec-safe-browsing':
-      'Este site consta da lista de sites perigosos do Google Safe Browsing. Não aceda a ele e elimine a mensagem que o continha.',
+      'Este site consta de uma lista pública de sites perigosos. Não aceda a ele e elimine a mensagem que o continha.',
+    'site-rec-rdap-hold':
+      'Este domínio está suspenso ou bloqueado pelo registo: não tente aceder a ele e denuncie a mensagem que o continha.',
     'site-rec-report-authority':
       'Denuncie o endereço: a plataforma Pharos (internet-signalement.gouv.fr) para conteúdos fraudulentos, ou o Signal Spam para e-mails.',
   },
@@ -508,6 +562,26 @@ export const pt: Dictionary = {
       title: 'Site denunciado como perigoso',
       detail:
         'Este site consta de uma lista pública de sites perigosos ({threats}). Já está identificado como distribuidor de conteúdo malicioso ou como site de phishing.',
+    },
+    'site-threat-intel-flagged': {
+      title: 'Domínio listado numa base de ameaças',
+      detail:
+        'Este domínio aparece numa base pública de inteligência de ameaças ({threats}), como URLhaus ou ThreatFox. Está associado a conteúdo malicioso ou a indicadores de compromisso.',
+    },
+    'site-rdap-hold': {
+      title: 'Domínio suspenso ou bloqueado',
+      detail:
+        'O registo oficial indica um estado de bloqueio ({statuses}). Um domínio suspenso ou em período de resgate não pode servir um site legítimo: costuma indicar uma campanha desmantelada ou um domínio apreendido.',
+    },
+    'site-ct-churn': {
+      title: 'Rotação rápida de certificados TLS',
+      detail:
+        'Foram emitidos {count} certificados em {days} dia(s) para este domínio. Esse ritmo é característico de infraestruturas descartáveis de phishing que substituem os certificados à medida que são bloqueados.',
+    },
+    'site-spf-dmarc-missing': {
+      title: 'Sem autenticação de correio publicada',
+      detail:
+        'Este domínio imita uma organização conhecida mas não publica nem registo SPF nem política DMARC. Organizações estabelecidas autenticam o correio: a ausência reforça a dúvida.',
     },
   },
 };

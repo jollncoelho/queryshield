@@ -185,8 +185,18 @@ export async function GET() {
     },
     network: {
       enabled: activeChecksEnabled(),
-      sources: ['resolution DNS', 'RDAP (annuaire des domaines)', 'Google Safe Browsing (si configure)'],
+      sources: [
+        'resolution DNS (A/AAAA + MX/NS/TXT/SPF/DMARC)',
+        'RDAP (annuaire des domaines, age, registrar, statuts)',
+        'Certificate Transparency (crt.sh)',
+        'URLhaus (abuse.ch)',
+        'ThreatFox (abuse.ch)',
+        'Google Safe Browsing (si configure)',
+      ],
       note: 'Le site analyse n est JAMAIS ouvert ni contacte.',
+    },
+    report: {
+      verdict: 'analyste : facteurs de risque et de securite, analyse du nom de domaine, partage par lien sans stockage serveur',
     },
     auth: {
       header: 'x-qs-license',

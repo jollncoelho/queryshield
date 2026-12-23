@@ -3,24 +3,34 @@
  *
  * LA REGLE ABSOLUE DE CE MODULE : aucun paquet HTTP n'est envoye a l'hote
  * analyse. Ouvrir la page suspecte revelerait a l'attaquant qu'il a ete
- * detecte, et lui livrerait l'adresse IP de la victime. Trois sources
- * externes sont interrogees a la place :
+ * detecte, et lui livrerait l'adresse IP de la victime. Les sources
+ * interrogees a la place sont toutes des tiers de confiance publics :
  *
- *  1. la resolution DNS — le nom existe-t-il seulement ?
- *  2. l'annuaire des domaines (RDAP) — quand le domaine a-t-il ete enregistre,
- *     et chez quel registrar ? Un domaine de trois jours qui se presente comme
- *     une banque est presque toujours frauduleux ;
- *  3. la reputation (Google Safe Browsing), si une cle API est configuree.
+ *  1. la resolution DNS — le nom existe-t-il seulement, et quels
+ *     enregistrements (MX, NS, TXT, SPF, DMARC) sont publies ?
+ *  2. l'annuaire des domaines (RDAP) — date d'enregistrement, registrar,
+ *     statuts (clientHold, redemptionPeriod...).
+ *  3. Certificate Transparency (crt.sh) — quels certificats TLS ont ete
+ *     emis pour ce domaine, et quand ?
+ *  4. la reputation — Google Safe Browsing (si cle configuree), URLhaus et
+ *     ThreatFox (abuse.ch), sans cle requise.
  *
  * Ce qu'un appelant doit savoir avant d'activer cette option : l'adresse
- * analysee est transmise au resolveur DNS, au registre du domaine et,
- * le cas echeant, a Google. C'est la contrepartie d'un verdict beaucoup plus
- * solide. Le site lui-meme n'est jamais contacte, ni maintenant ni plus tard.
+ * analysee est transmise a ces services externes. C'est la contrepartie d'un
+ * verdict beaucoup plus solide. Le site lui-meme n'est jamais contacte, ni
+ * maintenant ni plus tard.
  */
 
 import { promises as dns } from 'node:dns';
 
-import { isPrivateHost, type NetworkReport, type SiteIdentity } from './site';
+import {
+  isPrivateHost,
+  type CtDetails,
+  type DnsDetails,
+  type NetworkReport,
+  type ReputationSourceReport,
+  type SiteIdentity,
+} from './site';
 
 const DEFAULT_TIMEOUT_MS = 6000;
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -32,7 +42,7 @@ const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
  * User-Agent explicite (le client par defaut de Node en est victime). S'annoncer
  * clairement est de toute facon la regle quand on interroge un annuaire public.
  */
-const USER_AGENT = 'QueryShield/0.1 (+https://query-intel.com; verification de domaine)';
+const USER_AGENT = 'QueryShield/0.2 (+https://query-intel.com; verification de domaine)';
 
 function isIpLiteral(host: string): boolean {
   return IPV4_RE.test(host) || host.includes(':');
@@ -135,6 +145,58 @@ export async function resolveHost(host: string, timeoutMs = DEFAULT_TIMEOUT_MS):
 }
 
 // ---------------------------------------------------------------------------
+// 1b. Enregistrements DNS de domaine (MX / NS / TXT / SPF / DMARC)
+// ---------------------------------------------------------------------------
+
+/**
+ * Recupere les enregistrements publics du domaine. Une absence ne signifie pas
+ * une anomalie : beaucoup de sites legitimes n'ont pas de DMARC. Ces donnees
+ * servent de contexte et de facteurs de securite, jamais de verdict a elles
+ * seules.
+ */
+export async function lookupDnsDetails(
+  registrable: string,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<DnsDetails> {
+  const empty: DnsDetails = {
+    mx: [],
+    ns: [],
+    txt: [],
+    spf: null,
+    dmarc: null,
+    hasSpf: false,
+    hasDmarc: false,
+  };
+  if (isPrivateHost(registrable) || isIpLiteral(registrable)) return empty;
+
+  const safe = <T>(promise: Promise<T>, fallback: T): Promise<T> =>
+    withTimeout(promise, timeoutMs, 'dns-details').catch(() => fallback);
+
+  const [mx, ns, txt, dmarc] = await Promise.all([
+    safe(dns.resolveMx(registrable).then((r) => r.map((entry) => entry.exchange)), [] as string[]),
+    safe(dns.resolveNs(registrable), [] as string[]),
+    safe(dns.resolveTxt(registrable).then((rows) => rows.map((row) => row.join(''))), [] as string[]),
+    safe(
+      dns.resolveTxt(`_dmarc.${registrable}`).then((rows) => rows.map((row) => row.join(''))),
+      [] as string[],
+    ),
+  ]);
+
+  const spf = txt.find((entry) => /^v=spf1\b/i.test(entry.trim())) ?? null;
+  const dmarcRecord = dmarc.find((entry) => /^v=DMARC1\b/i.test(entry.trim())) ?? null;
+
+  return {
+    mx: mx.slice(0, 8),
+    ns: ns.slice(0, 8),
+    txt: txt.slice(0, 20),
+    spf,
+    dmarc: dmarcRecord,
+    hasSpf: spf !== null,
+    hasDmarc: dmarcRecord !== null,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // 2. Annuaire des domaines (RDAP)
 // ---------------------------------------------------------------------------
 
@@ -142,6 +204,7 @@ export interface RegistrationResult {
   registeredAt: string | null;
   ageDays: number | null;
   registrar: string | null;
+  status: string[];
   error: string | null;
 }
 
@@ -196,12 +259,12 @@ export async function lookupRegistration(
     });
 
     if (!response.ok) {
-      return { registeredAt: null, ageDays: null, registrar: null, error: `rdap: HTTP ${response.status}` };
+      return { registeredAt: null, ageDays: null, registrar: null, status: [], error: `rdap: HTTP ${response.status}` };
     }
 
     const data: unknown = await response.json();
     if (typeof data !== 'object' || data === null) {
-      return { registeredAt: null, ageDays: null, registrar: null, error: 'rdap: reponse illisible' };
+      return { registeredAt: null, ageDays: null, registrar: null, status: [], error: 'rdap: reponse illisible' };
     }
 
     const events = Array.isArray((data as { events?: unknown }).events)
@@ -210,10 +273,15 @@ export async function lookupRegistration(
     const registration = events.find((event) => event.eventAction === 'registration');
     const registeredAt = typeof registration?.eventDate === 'string' ? registration.eventDate : null;
 
+    const status = Array.isArray((data as { status?: unknown }).status)
+      ? ((data as { status: unknown[] }).status.filter((s): s is string => typeof s === 'string'))
+      : [];
+
     return {
       registeredAt,
       ageDays: domainAgeInDays(registeredAt),
       registrar: readRegistrarName((data as { entities?: unknown }).entities),
+      status,
       error: null,
     };
   } catch (error) {
@@ -221,13 +289,84 @@ export async function lookupRegistration(
       registeredAt: null,
       ageDays: null,
       registrar: null,
+      status: [],
       error: `rdap: ${(error as Error).message}`,
     };
   }
 }
 
 // ---------------------------------------------------------------------------
-// 3. Reputation (Google Safe Browsing)
+// 2b. Certificate Transparency (crt.sh)
+// ---------------------------------------------------------------------------
+
+/**
+ * Interroge le journal public des certificats TLS (crt.sh).
+ * Permet de voir depuis quand le domaine dispose d'un certificat et combien
+ * ont ete emis : une rotation rapide de certificats est typique des
+ * infrastructures d'hameconnage jetables.
+ *
+ * Aucune connexion au site analyse : crt.sh est un registre public tiers.
+ */
+export async function lookupCertificateTransparency(
+  registrable: string,
+  timeoutMs = 4500,
+): Promise<CtDetails> {
+  const empty: CtDetails = { count: null, firstSeen: null, lastSeen: null, issuers: [], error: null };
+  if (isPrivateHost(registrable) || isIpLiteral(registrable)) return empty;
+
+  try {
+    const response = await fetch(
+      `https://crt.sh/?q=${encodeURIComponent(`%.${registrable}`)}&output=json`,
+      {
+        headers: { accept: 'application/json', 'user-agent': USER_AGENT },
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'follow',
+      },
+    );
+
+    if (!response.ok) {
+      return { ...empty, error: `crt.sh: HTTP ${response.status}` };
+    }
+
+    const data: unknown = await response.json();
+    if (!Array.isArray(data)) {
+      return { ...empty, error: 'crt.sh: reponse illisible' };
+    }
+
+    const entries = data as {
+      not_before?: string;
+      issuer_name?: string;
+    }[];
+
+    const dates = entries
+      .map((entry) => (typeof entry.not_before === 'string' ? Date.parse(entry.not_before) : NaN))
+      .filter((value) => Number.isFinite(value))
+      .sort((a, b) => a - b);
+
+    const issuers = Array.from(
+      new Set(
+        entries
+          .map((entry) => (typeof entry.issuer_name === 'string' ? entry.issuer_name.trim() : ''))
+          .filter((value) => value.length > 0)
+          .map((value) => value.split(/,|O=/)[0].trim())
+          .filter((value) => value.length > 0),
+      ),
+    ).slice(0, 6);
+
+    return {
+      count: entries.length,
+      firstSeen: dates.length > 0 ? new Date(dates[0]).toISOString() : null,
+      lastSeen: dates.length > 0 ? new Date(dates[dates.length - 1]).toISOString() : null,
+      issuers,
+      error: null,
+    };
+  } catch (error) {
+    return { ...empty, error: `crt.sh: ${(error as Error).message}` };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Reputation (Google Safe Browsing, URLhaus, ThreatFox)
 // ---------------------------------------------------------------------------
 
 export interface ReputationResult {
@@ -238,9 +377,7 @@ export interface ReputationResult {
 
 /**
  * Google Safe Browsing v4 — « threatMatches:find ».
- * Sans cle API configuree, la verification est simplement ignoree : le rapport
- * indique alors que la reputation n'a pas pu etre consultee, il ne pretend pas
- * que le site est propre.
+ * Sans cle API configuree, la verification est simplement ignoree.
  */
 export async function lookupReputation(
   url: string,
@@ -260,7 +397,7 @@ export async function lookupReputation(
       },
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
-        client: { clientId: 'queryshield', clientVersion: '0.1.0' },
+        client: { clientId: 'queryshield', clientVersion: '0.2.0' },
         threatInfo: {
           threatTypes: [
             'MALWARE',
@@ -293,6 +430,72 @@ export async function lookupReputation(
   }
 }
 
+/** URLhaus (abuse.ch) — base publique d'URLs distribuant des malwares. */
+export async function lookupUrlhaus(
+  registrable: string,
+  timeoutMs = 4500,
+): Promise<ReputationResult> {
+  try {
+    const response = await fetch('https://urlhaus-api.abuse.ch/v1/host/', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'user-agent': USER_AGENT,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: `host=${encodeURIComponent(registrable)}`,
+    });
+
+    if (!response.ok) return { flagged: false, threats: [], error: `urlhaus: HTTP ${response.status}` };
+    const data = (await response.json()) as {
+      query_status?: string;
+      blacklisted?: number;
+      url_count?: number;
+    };
+    const flagged = data.query_status === 'ok' && Number(data.blacklisted ?? 0) > 0;
+    return {
+      flagged,
+      threats: flagged ? ['URLHAUS_MALWARE_DISTRIBUTION'] : [],
+      error: null,
+    };
+  } catch (error) {
+    return { flagged: false, threats: [], error: `urlhaus: ${(error as Error).message}` };
+  }
+}
+
+/** ThreatFox (abuse.ch) — indicateurs de compromission partages par la communaute. */
+export async function lookupThreatFox(
+  registrable: string,
+  timeoutMs = 4500,
+): Promise<ReputationResult> {
+  try {
+    const response = await fetch('https://threatfox-api.abuse.ch/api/v1/', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': USER_AGENT,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({
+        query: 'search_type',
+        search_type: 'domain',
+        search_term: registrable,
+      }),
+    });
+
+    if (!response.ok) return { flagged: false, threats: [], error: `threatfox: HTTP ${response.status}` };
+    const data = (await response.json()) as { query_status?: string; data?: unknown[] };
+    const flagged = data.query_status === 'ok' && Array.isArray(data.data) && data.data.length > 0;
+    return {
+      flagged,
+      threats: flagged ? ['THREATFOX_IOC'] : [],
+      error: null,
+    };
+  } catch (error) {
+    return { flagged: false, threats: [], error: `threatfox: ${(error as Error).message}` };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Orchestration
 // ---------------------------------------------------------------------------
@@ -317,15 +520,33 @@ function emptyReport(): NetworkReport {
     registeredAt: null,
     domainAgeDays: null,
     registrar: null,
+    rdapStatus: [],
     reputation: null,
     reputationSource: null,
     threats: [],
+    reputationSources: [],
+    dns: null,
+    ct: null,
+    thirdParties: [],
     errors: [],
   };
 }
 
+function reputationSourceReport(
+  source: string,
+  result: ReputationResult | null,
+): ReputationSourceReport | null {
+  if (result === null) return null;
+  return {
+    source,
+    flagged: result.flagged,
+    threats: result.threats,
+    error: result.error,
+  };
+}
+
 /**
- * Rassemble les trois verifications en parallele. Ne leve jamais : toute panne
+ * Rassemble les verifications en parallele. Ne leve jamais : toute panne
  * d'une source se traduit par une information absente, jamais par un echec de
  * l'analyse.
  */
@@ -337,18 +558,33 @@ export async function collectNetworkReport(
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const safeBrowsingKey = options.safeBrowsingKey ?? process.env.GOOGLE_SAFE_BROWSING_API_KEY?.trim();
+  const isLiteral = isIpLiteral(identity.host);
 
   const report = emptyReport();
   report.attempted = true;
+  report.thirdParties = ['Resolveur DNS', 'RDAP (rdap.org)', 'crt.sh (Certificate Transparency)', 'URLhaus (abuse.ch)', 'ThreatFox (abuse.ch)'];
+  if (safeBrowsingKey) report.thirdParties.push('Google Safe Browsing');
 
-  const [resolution, registration, reputation] = await Promise.all([
-    isIpLiteral(identity.host)
+  const [resolution, registration, dnsDetails, ct, safeBrowsing, urlhaus, threatFox] = await Promise.all([
+    isLiteral
       ? Promise.resolve<ResolutionResult | null>(null)
       : resolveHost(identity.host, timeoutMs).catch(() => null),
-    isIpLiteral(identity.host)
+    isLiteral
       ? Promise.resolve<RegistrationResult | null>(null)
       : lookupRegistration(identity.registrable, timeoutMs).catch(() => null),
+    isLiteral
+      ? Promise.resolve<DnsDetails | null>(null)
+      : lookupDnsDetails(identity.registrable, timeoutMs).catch(() => null),
+    isLiteral
+      ? Promise.resolve<CtDetails | null>(null)
+      : lookupCertificateTransparency(identity.registrable, timeoutMs).catch(() => null),
     lookupReputation(identity.url, safeBrowsingKey, timeoutMs).catch(() => null),
+    isLiteral
+      ? Promise.resolve<ReputationResult | null>(null)
+      : lookupUrlhaus(identity.registrable, timeoutMs).catch(() => null),
+    isLiteral
+      ? Promise.resolve<ReputationResult | null>(null)
+      : lookupThreatFox(identity.registrable, timeoutMs).catch(() => null),
   ]);
 
   if (resolution) {
@@ -361,17 +597,40 @@ export async function collectNetworkReport(
     report.registeredAt = registration.registeredAt;
     report.domainAgeDays = registration.ageDays;
     report.registrar = registration.registrar;
+    report.rdapStatus = registration.status;
     if (registration.error) report.errors.push(registration.error);
   }
 
-  if (reputation) {
-    report.reputation = reputation.error ? 'unavailable' : reputation.flagged ? 'flagged' : 'clean';
-    report.reputationSource = 'Google Safe Browsing';
-    report.threats = reputation.threats;
-    if (reputation.error) report.errors.push(reputation.error);
+  report.dns = dnsDetails;
+  report.ct = ct;
+  if (ct?.error) report.errors.push(ct.error);
+
+  const sources: ReputationSourceReport[] = [];
+  const sb = reputationSourceReport('Google Safe Browsing', safeBrowsing);
+  const uh = reputationSourceReport('URLhaus', urlhaus);
+  const tf = reputationSourceReport('ThreatFox', threatFox);
+  for (const item of [sb, uh, tf]) {
+    if (item) sources.push(item);
+  }
+  report.reputationSources = sources;
+
+  for (const item of sources) {
+    if (item.error) report.errors.push(item.error);
+  }
+
+  const flagged = sources.filter((item) => item.flagged);
+  if (flagged.length > 0) {
+    report.reputation = 'flagged';
+    report.reputationSource = flagged.map((item) => item.source).join(', ');
+    report.threats = Array.from(new Set(flagged.flatMap((item) => item.threats)));
+  } else if (sources.length > 0 && sources.every((item) => !item.error)) {
+    report.reputation = 'clean';
+    report.reputationSource = sources.map((item) => item.source).join(', ');
+    report.threats = [];
+  } else if (sources.length > 0) {
+    report.reputation = 'unavailable';
+    report.reputationSource = null;
   } else {
-    // Aucune cle configuree : on le dit explicitement plutot que de laisser
-    // croire a une reputation vierge.
     report.reputation = 'unavailable';
     report.reputationSource = null;
   }

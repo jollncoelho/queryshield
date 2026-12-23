@@ -28,6 +28,7 @@ import { isPrivateAddress } from '../src/lib/engine/site-network';
 import type { NetworkReport } from '../src/lib/engine/site';
 import { secondLevelLabel } from '../src/lib/engine/text';
 import type { AnalyzeResult, Channel } from '../src/lib/engine/types';
+import { decodeSiteReport, encodeSiteReport } from '../src/lib/report-share';
 
 // ---------------------------------------------------------------------------
 // Micro-matrice de tests
@@ -475,9 +476,14 @@ function networkReport(overrides: Partial<NetworkReport>): NetworkReport {
     registeredAt: null,
     domainAgeDays: null,
     registrar: null,
+    rdapStatus: [],
     reputation: null,
     reputationSource: null,
     threats: [],
+    reputationSources: [],
+    dns: null,
+    ct: null,
+    thirdParties: [],
     errors: [],
     ...overrides,
   };
@@ -516,10 +522,103 @@ check('un domaine qui ne se resout pas est signale', () => {
 
 check('un signalement de reputation prime sur le referentiel', () => {
   const result = checkSiteSync('https://www.laposte.fr', {
-    network: networkReport({ reputation: 'flagged', threats: ['SOCIAL_ENGINEERING'] }),
+    network: networkReport({
+      reputation: 'flagged',
+      threats: ['SOCIAL_ENGINEERING'],
+      reputationSources: [
+        { source: 'Google Safe Browsing', flagged: true, threats: ['SOCIAL_ENGINEERING'], error: null },
+      ],
+    }),
   });
   assertEqual(result.verdict, 'phishing', 'verdict');
   assert(has(result, 'site-safe-browsing-flagged'), 'site-safe-browsing-flagged attendu');
+});
+
+check('un signalement URLhaus/ThreatFox seul est pris en compte', () => {
+  const result = checkSiteSync('https://boutique-exemple.com', {
+    network: networkReport({
+      reputation: 'flagged',
+      threats: ['URLHAUS_MALWARE_DISTRIBUTION'],
+      reputationSources: [
+        { source: 'URLhaus', flagged: true, threats: ['URLHAUS_MALWARE_DISTRIBUTION'], error: null },
+      ],
+    }),
+  });
+  assert(has(result, 'site-threat-intel-flagged'), 'site-threat-intel-flagged attendu');
+  assert(result.riskFactors.length > 0, 'facteurs de risque attendus');
+});
+
+check('un statut RDAP de suspension est signale', () => {
+  const result = checkSiteSync('https://boutique-exemple.com', {
+    network: networkReport({ rdapStatus: ['client hold', 'clientTransferProhibited'] }),
+  });
+  assert(has(result, 'site-rdap-hold'), 'site-rdap-hold attendu');
+});
+
+check('une rotation rapide de certificats est signalee', () => {
+  const result = checkSiteSync('https://boutique-exemple.com', {
+    network: networkReport({
+      ct: {
+        count: 24,
+        firstSeen: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+        lastSeen: new Date().toISOString(),
+        issuers: ['Let\'s Encrypt'],
+        error: null,
+      },
+    }),
+  });
+  assert(has(result, 'site-ct-churn'), 'site-ct-churn attendu');
+});
+
+check('une absence de SPF/DMARC sur une imitation est signalee legerement', () => {
+  const result = checkSiteSync('credit-agricole-securite.xyz', {
+    network: networkReport({
+      dns: {
+        mx: [], ns: [], txt: [], spf: null, dmarc: null, hasSpf: false, hasDmarc: false,
+      },
+    }),
+  });
+  assert(has(result, 'site-spf-dmarc-missing'), 'site-spf-dmarc-missing attendu');
+});
+
+check('l analyse du nom de domaine est produite sans requete', () => {
+  const result = checkSiteSync('https://www.laposte.fr/outils/suivi-colis');
+  assert(result.domainAnalysis !== null, 'domainAnalysis attendu');
+  assertEqual(result.domainAnalysis?.label, 'laposte', 'libelle');
+  assertEqual(result.domainAnalysis?.hasSubdomain, true, 'sous-domaine');
+  assert(result.domainAnalysis!.entropy > 0, 'entropie');
+  assertEqual(result.meta.siteContacted, false, 'siteContacted');
+});
+
+check('facteurs de risque et de securite sont coherents avec le verdict', () => {
+  const official = checkSiteSync('https://www.laposte.fr');
+  assert(official.safetyFactors.length > 0, 'facteurs de securite attendus');
+  assertEqual(official.riskFactors.length, 0, 'aucun facteur de risque sur domaine officiel');
+  const phishing = checkSiteSync('credit-agricole-securite.xyz');
+  assert(phishing.riskFactors.length > 0, 'facteurs de risque attendus');
+});
+
+suite('Partage de rapport sans stockage');
+
+check('un rapport complet survit a un aller-retour encode/decode', () => {
+  const original = checkSiteSync('credit-agricole-securite.xyz', {
+    network: networkReport({ domainAgeDays: 4, reputation: 'clean' }),
+  });
+  const token = encodeSiteReport(original);
+  assert(token.startsWith('v1.'), 'prefixe de version attendu');
+  const decoded = decodeSiteReport(token);
+  assert(decoded !== null, 'decodage reussi');
+  assertEqual(decoded!.verdict, original.verdict, 'verdict');
+  assertEqual(decoded!.score, original.score, 'score');
+  assertEqual(decoded!.findings.length, original.findings.length, 'signaux');
+  assertEqual(decoded!.riskFactors.length, original.riskFactors.length, 'facteurs de risque');
+  assertEqual(decoded!.network?.domainAgeDays, 4, 'age du domaine');
+});
+
+check('un jeton corrompu ou etranger est rejete proprement', () => {
+  assertEqual(decodeSiteReport(''), null, 'jeton vide');
+  assertEqual(decodeSiteReport('v1.!!!'), null, 'jeton invalide');
+  assertEqual(decodeSiteReport('autre.abc'), null, 'mauvais prefixe');
 });
 
 // ---------------------------------------------------------------------------
