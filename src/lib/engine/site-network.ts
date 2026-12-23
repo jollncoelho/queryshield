@@ -137,9 +137,13 @@ export async function resolveHost(host: string, timeoutMs = DEFAULT_TIMEOUT_MS):
     return { resolves: true, addresses: publicAddresses.slice(0, 8), error: null };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    // ENOTFOUND = le nom n'existe pas. Les autres codes traduisent une panne
-    // temporaire du resolveur : on ne conclut rien.
+    // ENOTFOUND = le nom n'existe pas. Les codes transitoires du resolveur
+    // (EBUSY, EAGAIN, ETIMEOUT sous charge serveur) ne traduisent aucune
+    // anomalie du domaine : on ne les remonte pas comme erreur affichee.
     if (code === 'ENOTFOUND') return { resolves: false, addresses: [], error: null };
+    if (code === 'EBUSY' || code === 'EAGAIN' || code === 'ETIMEOUT') {
+      return { resolves: true, addresses: [], error: null };
+    }
     return { resolves: true, addresses: [], error: code ?? (error as Error).message };
   }
 }

@@ -584,7 +584,15 @@ export function buildSiteFactors(
     riskFactors.push('Aucune politique SPF/DMARC n est publiee pour un domaine qui se presente comme une organisation etablie.');
   }
 
-  if (!ids.has('url-random-domain') && !ids.has('url-homoglyph') && !ids.has('url-punycode') && !ids.has('url-tld-as-label') && identity) {
+  if (
+    !ids.has('url-random-domain') &&
+    !ids.has('url-random-domain-weak') &&
+    !ids.has('url-homoglyph') &&
+    !ids.has('url-punycode') &&
+    !ids.has('url-tld-as-label') &&
+    !ids.has('url-risky-tld') &&
+    identity
+  ) {
     safetyFactors.push('Aucune anomalie de structure (typosquatting, homoglyphe, domaine genere) detectee dans le domaine.');
   }
   if (network?.reputation === 'clean') {
