@@ -53,6 +53,10 @@ export const en: Dictionary = {
     rights: '© {year} query-intel.com — QueryShield. All rights reserved.',
     legalNotice:
       'The legal texts are drawn up in French and that version prevails. Only the French version is legally binding.',
+    supportTitle: 'If QueryShield helped you stay protected',
+    supportBody:
+      'This tool is free and open source. If you would like to support its development, you can buy me a coffee — entirely optional.',
+    supportCta: 'Buy me a coffee',
   },
 
   common: {

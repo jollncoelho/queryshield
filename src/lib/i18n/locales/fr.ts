@@ -57,6 +57,10 @@ export const fr = {
     rights: '© {year} query-intel.com — QueryShield. Tous droits reserves.',
     legalNotice:
       'Les textes juridiques sont etablis en francais et font foi dans cette langue. Seule la version francaise est opposable.',
+    supportTitle: 'Si QueryShield vous a aide a vous proteger',
+    supportBody:
+      'Cet outil est gratuit et open source. Si vous souhaitez soutenir son developpement, vous pouvez m offrir un cafe — c est entierement facultatif.',
+    supportCta: 'Offrir un cafe',
   },
 
   common: {

@@ -53,6 +53,10 @@ export const pt: Dictionary = {
     rights: '© {year} query-intel.com — QueryShield. Todos os direitos reservados.',
     legalNotice:
       'Os textos jurídicos são redigidos em francês e é essa versão que prevalece. Apenas a versão francesa é vinculativa.',
+    supportTitle: 'Se o QueryShield ajudou a proteger-te',
+    supportBody:
+      'Esta ferramenta é gratuita e de código aberto. Se quiseres apoiar o desenvolvimento, podes oferecer-me um café — totalmente opcional.',
+    supportCta: 'Oferecer um café',
   },
 
   common: {
